@@ -1,0 +1,26 @@
+# APG "variant answers": regenerated per sandbox. The platform injects each
+# value into the Ansible run as a variable of the same name AND stores it as
+# the expected answer of the training.json level whose
+# answer_variable_name matches.
+#
+# type: password -> random characters, suitable for exact-match flags.
+# (type: text generates a random *sentence* and does not support "length",
+# so it is unsuitable for flags.)
+#
+# Tasks 1-4 and 9 use static answers on purpose (see README.md).
+
+task5_flag:
+  type: password
+  length: 16
+
+task6_flag:
+  type: password
+  length: 16
+
+task7_flag:
+  type: password
+  length: 16
+
+task8_flag:
+  type: password
+  length: 16

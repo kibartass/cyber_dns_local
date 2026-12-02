@@ -1,0 +1,152 @@
+---
+# --- Lock the machine down first, before anything else ---------------------
+- name: Remove lab user from sudo/admin groups
+  user:
+    name: "{{ lab_user }}"
+    groups: []
+    append: false
+
+- name: Scrub any sudoers.d drop-ins for the lab user
+  file:
+    path: "/etc/sudoers.d/{{ lab_user }}"
+    state: absent
+
+- name: Re-validate sudoers after scrubbing
+  command: visudo -c
+  changed_when: false
+
+# --- resolvconf is required by the Task 1 helper -----------------------------
+- name: Check whether resolvconf is already installed
+  stat:
+    path: /sbin/resolvconf
+  register: resolvconf_bin
+
+- name: Install resolvconf only if the image does not ship it
+  apt:
+    name: resolvconf
+  when: not resolvconf_bin.stat.exists
+
+- name: Make sure the resolvconf head directory exists
+  file:
+    path: /etc/resolvconf/resolv.conf.d
+    state: directory
+    mode: "0755"
+
+# --- Build and install the two narrowly-scoped setuid helpers --------------
+# dns-lab-set-resolver's hardcoded nameserver IP must match topology.yml's
+# real net_mappings for the dns host, so it's rendered from a Jinja2
+# template (using dns_server_ip from vars/main.yml) rather than copied
+# as a static file.
+- name: Render the resolver helper source from its template
+  template:
+    src: dns-lab-set-resolver.c.j2
+    dest: /usr/local/src/dns-lab-set-resolver.c
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Copy the hosts-entry helper source verbatim
+  copy:
+    src: dns-lab-set-hosts-entry.c
+    dest: /usr/local/src/dns-lab-set-hosts-entry.c
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Compile setuid helpers
+  command: "cc -O2 -Wall -o /usr/local/bin/{{ item }} /usr/local/src/{{ item }}.c"
+  args:
+    creates: "/usr/local/bin/{{ item }}"
+  loop:
+    - dns-lab-set-resolver
+    - dns-lab-set-hosts-entry
+
+- name: Install helpers as setuid-root, executable only by the lab group
+  file:
+    path: "/usr/local/bin/{{ item }}"
+    owner: root
+    group: "{{ lab_user }}"
+    mode: "4750"
+  loop:
+    - dns-lab-set-resolver
+    - dns-lab-set-hosts-entry
+
+- name: Create the lab's protected directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /root/.dns-lab
+    - /etc/dns-lab
+    - /var/log/dns-lab
+
+# --- Deploy the flag watcher for Task 5 (this machine is the attack target) -
+- name: Deploy shared flag watcher script
+  copy:
+    src: flag_watcher.py
+    dest: /usr/local/sbin/flag_watcher.py
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Deploy flag watcher systemd template unit
+  copy:
+    src: dns-lab-flag-watcher@.service
+    dest: /etc/systemd/system/dns-lab-flag-watcher@.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write Task 5's per-sandbox secret (root-only)
+  copy:
+    content: "{{ task5_flag }}\n"
+    dest: /root/.dns-lab/task5_flag.secret
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Write Task 5 watcher config
+  copy:
+    dest: /etc/dns-lab/watcher-task5.json
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      {
+        "iface": "eth0",
+        "attacker_ip": "{{ attacker_ip }}",
+        "attacker_mac": "{{ hostvars['attacker'].attacker_mac }}",
+        "qname_substr": "example.net",
+        "need_rr_type": "A",
+        "secret_path": "/root/.dns-lab/task5_flag.secret",
+        "reveal_path": "/home/{{ lab_user }}/flag_task5.txt",
+        "reveal_owner": "{{ lab_user }}"
+      }
+
+- name: Enable and start the Task 5 flag watcher
+  systemd:
+    name: "dns-lab-flag-watcher@task5.service"
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Verify the flag watchers are really running
+  command: "systemctl is-active dns-lab-flag-watcher@{{ item }}.service"
+  register: watcher_state
+  retries: 5
+  delay: 3
+  until: watcher_state.stdout == "active"
+  changed_when: false
+  failed_when: false
+  loop: 
+    - task5
+
+- name: Dump watcher logs and fail if one is not running
+  shell: "journalctl -u dns-lab-flag-watcher@{{ item.item }}.service --no-pager -n 40; exit 1"
+  when: item.stdout != "active"
+  loop: "{{ watcher_state.results }}"
+  loop_control:
+    label: "{{ item.item }}"

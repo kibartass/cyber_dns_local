@@ -1,0 +1,2 @@
+ansible_python_interpreter: python3
+attacker_ip: 1.2.90.17

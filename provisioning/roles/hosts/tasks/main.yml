@@ -1,0 +1,23 @@
+---
+- name: Install packages common to every lab host
+  apt:
+    name:
+      - dnsutils          # dig
+      - iputils-ping
+      - tcpdump
+      - python3
+      - python3-pip
+      - python3-scapy     # needed by the flag watchers (user, dns) and by students (attacker)
+      - build-essential   # for compiling the setuid helpers
+    update_cache: true
+    cache_valid_time: 3600
+
+# The lab user must exist (SEED image normally ships it). If it is missing,
+# create it so students can log in; an existing account is left untouched.
+- name: Ensure the lab user exists
+  user:
+    name: "{{ lab_user }}"
+    shell: /bin/bash
+    create_home: true
+    password: "{{ 'Password123' | password_hash('sha512') }}"
+    update_password: on_create

@@ -1,0 +1,48 @@
+---
+# Only the three lab VMs are provisioned. router / man / proxy-jump are
+# platform-managed and must not be touched.
+- name: Common setup on the lab hosts
+  hosts: user:dns:attacker
+  become: true
+  roles:
+    - hosts
+
+# The flag watchers on user/dns identify the real attack by the attacker's
+# Ethernet (MAC) address: the spoofed IP source of the forged packets cannot
+# be used. Discover the MAC first so later plays can read it from hostvars.
+- name: Discover the attacker's LAN MAC address
+  hosts: attacker
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Find the NIC that carries the lab LAN IP and read its MAC
+      shell: |
+        dev=$(ip -o -4 addr show | awk '$4 ~ /^{{ attacker_ip | regex_escape }}\//{print $2}' | head -n1)
+        cat /sys/class/net/"$dev"/address
+      args:
+        executable: /bin/bash
+      register: attacker_mac_result
+      changed_when: false
+      failed_when: attacker_mac_result.stdout | trim | length != 17
+
+    - name: Remember it as a host fact
+      set_fact:
+        attacker_mac: "{{ attacker_mac_result.stdout | trim | lower }}"
+
+- name: Configure the user machine
+  hosts: user
+  become: true
+  roles:
+    - user
+
+- name: Configure the DNS server
+  hosts: dns
+  become: true
+  roles:
+    - dns
+
+- name: Configure the attacker machine
+  hosts: attacker
+  become: true
+  roles:
+    - attacker

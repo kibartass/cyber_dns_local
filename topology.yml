@@ -1,0 +1,63 @@
+name: local-dns-attack-lab
+
+hosts:
+  - name: user
+    base_box:
+      image: seed
+      mgmt_user: ubuntu
+    flavor: m1.medium
+
+  - name: dns
+    base_box:
+      image: seed
+      mgmt_user: ubuntu
+    flavor: m1.medium
+
+  - name: attacker
+    base_box:
+      image: seed
+      mgmt_user: ubuntu
+    flavor: m1.medium
+
+routers:
+  - name: router
+    base_box:
+      image: debian-12-x86_64
+      mgmt_user: debian
+    flavor: standard.small
+
+wan:
+  name: internet-connection
+  cidr: 100.100.100.0/24
+
+# IMPORTANT, and different from a typical multi-segment CRP topology: all
+# three lab hosts share ONE switch/network, not one each. The original SEED
+# lab's attacks (Tasks 5-9) require the attacker to sniff traffic between
+# `user` and `dns` directly, which only works if they're on the same
+# broadcast domain. Do not split these onto separate per-host switches the
+# way a typical attacker/victim topology would -- that would make the
+# sniffing-based tasks impossible.
+networks:
+  - name: lan-switch
+    cidr: 1.2.90.0/24
+    accessible_by_user: true
+
+net_mappings:
+  - host: user
+    network: lan-switch
+    ip: 1.2.90.18
+
+  - host: dns
+    network: lan-switch
+    ip: 1.2.90.16
+
+  - host: attacker
+    network: lan-switch
+    ip: 1.2.90.17
+
+router_mappings:
+  - router: router
+    network: lan-switch
+    ip: 1.2.90.1
+
+groups: []
